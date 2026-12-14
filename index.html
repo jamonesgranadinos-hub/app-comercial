@@ -156,7 +156,7 @@ table.t td.n,table.t th.n{text-align:right;font-variant-numeric:tabular-nums;whi
 <div id="toast"></div>
 <script>
 "use strict";
-const VERSION = "2.4";
+const VERSION = "2.5";
 const DEMO = /*DEMO*/null;
 
 /* ================= Utilidades ================= */
@@ -500,7 +500,9 @@ function pinta() {
   pill();
   limpiaBorradores();
   const v = D();
-  $("#demo").style.display = enDemo() ? "block" : "none";
+  const prueba = !enDemo() && v.cfg && v.cfg.pruebas;
+  $("#demo").style.display = enDemo() || prueba ? "block" : "none";
+  $("#demo").textContent = prueba ? "🧪 Modo pruebas · prueba lo que quieras: nada de lo que hagas cuenta" : "Modo demostración · datos de prueba";
   $("#quien").textContent = v.yo.nombre ? v.yo.nombre + " · " + (PERFILES[v.yo.perfil] || "comercial").toLowerCase() : "Jamones Granadinos";
   const a = actual();
   const f = faltaEntrar() ? VISTAS.entrar : S.debeCambiar && cfg && cfg.t ? VISTAS.nuevaClave : sinConectar() && a.v !== "ajustes" ? VISTAS.bienvenida : (VISTAS[a.v] || VISTAS.inicio);

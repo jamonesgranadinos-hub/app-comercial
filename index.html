@@ -225,7 +225,7 @@ function D() {
     if (op.tipo === "furgoneta") (d.lineas || []).forEach(l => v.furgoneta.push({ id: d.id, fecha: d.fecha || ahoraISO(), com: d.com || v.yo.usuario, tipo: d.tipo, ref: l.ref, n: l.n, u: l.u, cant: l.cant || 0, kg: l.kg || 0, lote: l.lote || "", doc: d.doc || "", nota: d.nota || "", pend: true }));
     if (op.tipo === "visita") {
       const c = v.clientes.find(x => x.id === d.cli) || {};
-      v.visitas.push(Object.assign({ com: v.yo.usuario, cliN: c.nc || c.nf, ruta: c.ruta }, d, { pend: true }));
+      v.visitas.push(Object.assign({ com: v.yo.usuario, cliN: c.nc || c.nf, ruta: d.ruta || rutasDe(c)[0] || "" }, d, { pend: true }));
       if (d.res === "Aplazada por el cliente" && d.nueva) c.prox = d.nueva;
       else if (d.res === "Con pedido" || d.res === "Sin pedido") c.prox = masDias(d.fecha, c.frec || v.cfg.frecDef || 7);
     }
@@ -356,7 +356,7 @@ function servidorDemo() {
       d.avisos.unshift({ id: uid(), fecha: ahoraISO(), tipo: x.modo === "furgoneta" ? "Venta de furgoneta" : x.modo === "reposicion" ? "Reposición de furgoneta" : "Pedido nuevo", texto: num + " · " + nombreCli(cc) + " · " + fE(x.modo === "furgoneta" ? ped.impR : t.imp), ref: x.id, leido: false });
       toast(x.modo === "furgoneta" ? "Venta registrada: " + num : "Pedido enviado a la oficina: " + num);
     }
-    if (op.tipo === "visita") { const c = d.clientes.find(c => c.id === x.cli) || {}; d.visitas.push(Object.assign({ com: "demo", cliN: nombreCli(c), ruta: c.ruta }, x)); if (x.res === "Aplazada por el cliente" && x.nueva) c.prox = x.nueva; else if (x.res === "Con pedido" || x.res === "Sin pedido") c.prox = masDias(x.fecha, c.frec || 7); }
+    if (op.tipo === "visita") { const c = d.clientes.find(c => c.id === x.cli) || {}; d.visitas.push(Object.assign({ com: "demo", cliN: nombreCli(c), ruta: x.ruta || rutasDe(c)[0] || "" }, x)); if (x.res === "Aplazada por el cliente" && x.nueva) c.prox = x.nueva; else if (x.res === "Con pedido" || x.res === "Sin pedido") c.prox = masDias(x.fecha, c.frec || 7); }
     if (op.tipo === "promocion") { d.promos = (d.promos || []).filter(y => y.id !== x.id).concat([Object.assign({}, x)]); }
     if (op.tipo === "descMax") { const c = (d.comerciales || []).find(y => y.usuario === x.com); if (c) c.descMax = x.max; if (d.yo && d.yo.usuario === x.com) d.yo.descMax = x.max; }
     if (op.tipo === "albaranFirmado") { const p = d.pedidos.find(y => y.id === x.id); if (p) p.albPdf = "demo"; toast("Albarán guardado en la carpeta «Albaranes de autoventa» (demo)"); }
@@ -548,7 +548,7 @@ VISTAS.inicio = (a, v) => {
     h += `</div><div class="tiles">`;
     // orden que pidió gerencia: ruta, clientes, pedido, mis pedidos, cobros, furgoneta, tarifas, gastos, repostar y mis números
     const stF = stockDe(v, v.yo.usuario);
-    const pdteRuta = rutaHoy ? totalPend(v.clientes.filter(c => c.ruta === rutaHoy).flatMap(c => docsPendientes(v, c.id))) : 0;
+    const pdteRuta = rutaHoy ? totalPend(v.clientes.filter(c => enRuta(c, rutaHoy)).flatMap(c => docsPendientes(v, c.id))) : 0;
     h += tile(`data-a="ir" data-v="ruta"`, "🗺️", "Mi ruta de hoy", (rutaHoy ? esc(rutaHoy) + " · " : "") + (toca ? toca + " por visitar" : "Clientes de la ruta"), toca);
     h += tClientes + tNuevo;
     h += tile(`data-a="ir" data-v="pedidos"`, "📦", "Mis pedidos", "Estado de cada pedido");
@@ -603,15 +603,33 @@ function estadoVisita(c, hoy) {
 }
 function ultimaVisita(id) { const vs = D().visitas.filter(x => x.cli === id); return vs.sort((a, b) => (a.fecha < b.fecha ? 1 : -1))[0]; }
 function visitadoHoy(id) { const h = hoyISO(); return D().visitas.find(x => x.cli === id && (x.fecha || "").slice(0, 10) === h); }
-const rutas = v => [...new Set(v.clientes.map(c => c.ruta).concat((v.plan || []).filter(r => r.com === v.yo.usuario).map(r => r.ruta)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+/* Un cliente puede estar en varias rutas (columna Ruta separada por ";"): p. ej. los de Granada van los miércoles de las dos semanas */
+const rutasDe = c => String((c && c.ruta) || "").split(/\s*;\s*/).map(x => x.trim()).filter(Boolean);
+const enRuta = (c, r) => rutasDe(c).includes(r);
+/* ruta a la que se apunta la visita o el pedido: la de la jornada de ese día si el cliente está en ella; si no, su primera ruta */
+function rutaDelDia(c, com, fecha) { const f = (fecha || hoyISO()).slice(0, 10); const v = D(); const j = (S.jornada && S.jornada.fecha === f && S.jornada.ruta) || ((v.jornadas || []).find(x => x.com === com && (x.fecha || "").slice(0, 10) === f) || {}).ruta; return j && enRuta(c, j) ? j : (rutasDe(c)[0] || ""); }
+const rutas = v => [...new Set(v.clientes.flatMap(rutasDe).concat((v.plan || []).filter(r => r.com === v.yo.usuario).map(r => r.ruta)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 const DIAS = ["", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
 function semanaISO(iso) { const d = new Date(iso.slice(0, 10) + "T12:00"); const dow = (d.getDay() + 6) % 7; d.setDate(d.getDate() - dow + 3); const p = new Date(d.getFullYear(), 0, 4); return 1 + Math.round(((d - p) / 864e5 - 3 + ((p.getDay() + 6) % 7)) / 7); }
-function pendientesRuta(v, r, hoy) { return v.clientes.filter(c => c.ruta === r && (!c.prox || c.prox <= hoy) && !visitadoHoy(c.id)).length; }
+function pendientesRuta(v, r, hoy) { return v.clientes.filter(c => enRuta(c, r) && (!c.prox || c.prox <= hoy) && !visitadoHoy(c.id)).length; }
+/* Semanas de la pestaña Rutas: vacío/"todas" = todas; "1ª y 3ª" = 1º, 3º (y 5º) lunes, martes… del mes; "2ª y 4ª" = 2º y 4º; "pares"/"impares" = semanas del año */
+function tocaSemana(sem, fecha) {
+  const t = norm(sem || "");
+  if (!t || /todas/.test(t)) return true;
+  if (/^impar/.test(t)) return semanaISO(fecha) % 2 === 1;
+  if (/^par/.test(t)) return semanaISO(fecha) % 2 === 0;
+  const n = Math.ceil(Number(fecha.slice(8, 10)) / 7); // 1.er, 2.º… lunes (martes…) del mes
+  const nums = (t.match(/[1-5]/g) || []).map(Number);
+  if (!nums.length) return true;
+  if (nums.includes(n)) return true;
+  return n === 5 && nums.includes(1); // el 5.º se hace como la 1.ª
+}
+const textoSemana = sem => { const t = norm(sem || ""); if (!t || /todas/.test(t)) return ""; if (/^par|^impar/.test(t)) return "semanas " + t; const n = (t.match(/[1-5]/g) || []).map(x => x + ".ª"); return n.length ? n.join(" y ") + " semana del mes" : ""; };
 /* Ruta que toca hoy: la del plan semanal (pestaña Rutas); si no hay plan para hoy, la que tiene más clientes por visitar */
 function rutaDeHoy(v, fecha) {
   const hoy = fecha || hoyISO(), d = new Date(hoy + "T12:00"), dow = d.getDay() || 7, sem = semanaISO(hoy);
-  const plan = (v.plan || []).filter(r => r.com === v.yo.usuario && (r.dias || []).includes(dow) && (!/^par/.test(r.sem || "") || sem % 2 === 0) && (!/^impar/.test(r.sem || "") || sem % 2 === 1));
-  if (plan.length) return { ruta: plan[0].ruta, motivo: "toca los " + DIAS[dow] + (/par/.test(plan[0].sem || "") ? " (semanas " + plan[0].sem + ")" : ""), plan: true };
+  const plan = (v.plan || []).filter(r => r.com === v.yo.usuario && (r.dias || []).includes(dow) && tocaSemana(r.sem, hoy));
+  if (plan.length) return { ruta: plan[0].ruta, motivo: "toca los " + DIAS[dow] + (r => r ? " (" + r + ")" : "")(textoSemana(plan[0].sem)), plan: true };
   const rs = rutas(v).map(r => ({ r, n: pendientesRuta(v, r, hoy) })).filter(x => x.n).sort((a, b) => b.n - a.n);
   return rs.length ? { ruta: rs[0].r, motivo: "es la que más clientes tiene por visitar", plan: false } : { ruta: "", motivo: "", plan: false };
 }
@@ -620,7 +638,7 @@ VISTAS.ruta = (a, v) => {
   const rs = rutas(v), hoy = hoyISO();
   const r = a.ruta !== undefined ? a.ruta : (S.jornada && S.jornada.fecha === hoy && S.jornada.ruta) || rutaDeHoy(v).ruta || rs[0] || "";
   a.ruta = r;
-  const lista = v.clientes.filter(c => !r || c.ruta === r).map(c => ({ c, e: estadoVisita(c, hoy), hecho: visitadoHoy(c.id) }));
+  const lista = v.clientes.filter(c => !r || enRuta(c, r)).map(c => ({ c, e: estadoVisita(c, hoy), hecho: visitadoHoy(c.id) }));
   lista.sort((x, y) => (!!x.hecho - !!y.hecho) || (x.e.ord - y.e.ord) || nombreCli(x.c).localeCompare(nombreCli(y.c)));
   const tocan = lista.filter(x => !x.hecho && x.e.ord <= 0).length, hechos = lista.filter(x => x.hecho).length;
   let h = volver() + `<h1>Mi ruta de hoy</h1>`;
@@ -635,13 +653,13 @@ VISTAS.ruta = (a, v) => {
 VISTAS.clientes = (a, v) => {
   const q = norm(a.q || ""), r = a.ruta || "";
   const rs = rutas(v);
-  const lista = v.clientes.filter(c => (!r || c.ruta === r) && (!q || norm([c.nc, c.nf, c.cod, c.pob, c.cont, c.cif].join(" ")).includes(q)))
+  const lista = v.clientes.filter(c => (!r || enRuta(c, r)) && (!q || norm([c.nc, c.nf, c.cod, c.pob, c.cont, c.cif].join(" ")).includes(q)))
     .sort((x, y) => nombreCli(x).localeCompare(nombreCli(y)));
   let h = volver() + `<div class="row"><h1 class="grow" style="margin-bottom:6px">Clientes</h1><button class="btn sm pri" data-a="editarCliente">+ Nuevo</button></div>`;
   h += `<div class="search"><input class="in" id="qcli" placeholder="Buscar nombre, código, pueblo…" value="${esc(a.q || "")}" data-i="q" autocomplete="off">`;
   if (rs.length > 1) h += `<div class="chips" style="margin-top:8px"><button class="${!r ? "on" : ""}" data-a="filtroRuta" data-r="">Todas</button>${rs.map(x => `<button class="${x === r ? "on" : ""}" data-a="filtroRuta" data-r="${esc(x)}">${esc(x)}</button>`).join("")}</div>`;
   h += `</div><div class="list">`;
-  h += lista.slice(0, 200).map(c => `<button class="item" data-a="cliente" data-id="${esc(c.id)}"><div class="grow"><div class="tt">${esc(nombreCli(c))}</div><div class="meta">${esc([c.cod && "Cód. " + c.cod, c.pob, c.ruta && "Ruta " + c.ruta].filter(Boolean).join(" · "))}${v.yo.admin && c.com ? " · " + esc(c.com) : ""}</div></div><div class="end"><span class="tag brand">${esc(c.tarifa || "sin tarifa")}</span>${c.pend ? `<br><span class="tag warn">por enviar</span>` : (!c.rev ? `<br><span class="tag warn">nuevo</span>` : "")}</div></button>`).join("") || `<div class="vacio">No hay clientes${q ? " con esa búsqueda" : ""}.</div>`;
+  h += lista.slice(0, 200).map(c => `<button class="item" data-a="cliente" data-id="${esc(c.id)}"><div class="grow"><div class="tt">${esc(nombreCli(c))}</div><div class="meta">${esc([c.cod && "Cód. " + c.cod, c.pob, c.ruta && "Ruta " + rutasDe(c).join(" / ")].filter(Boolean).join(" · "))}${v.yo.admin && c.com ? " · " + esc(c.com) : ""}</div></div><div class="end"><span class="tag brand">${esc(c.tarifa || "sin tarifa")}</span>${c.pend ? `<br><span class="tag warn">por enviar</span>` : (!c.rev ? `<br><span class="tag warn">nuevo</span>` : "")}</div></button>`).join("") || `<div class="vacio">No hay clientes${q ? " con esa búsqueda" : ""}.</div>`;
   return h + `</div>`;
 };
 
@@ -652,7 +670,7 @@ VISTAS.cliente = (a, v) => {
   const vis = v.visitas.filter(x => x.cli === c.id).sort((x, y) => (x.fecha < y.fecha ? 1 : -1));
   const tel = c.mov || c.tel;
   let h = volver() + `<h1 style="margin-bottom:4px">${esc(nombreCli(c))}</h1>`;
-  h += `<div class="row" style="margin-bottom:12px"><span class="tag brand">${esc(c.tarifa || "sin tarifa")}</span>${c.ruta ? `<span class="tag">Ruta ${esc(c.ruta)}</span>` : ""}<span class="tag">${c.frec == 14 ? "Quincenal" : c.frec == 7 ? "Semanal" : "Cada " + esc(c.frec) + " días"}</span>${hecho ? `<span class="tag ok">Hoy: ${esc(hecho.res)}</span>` : `<span class="tag ${e.cls}">${esc(e.t)}</span>`}${c.pago ? (esTransf(c.pago) ? `<button class="tag" style="border:0;cursor:pointer;font-family:inherit" data-a="verCuenta" data-id="${esc(c.id)}">🏦 ${esc(c.pago)} ›</button>` : `<span class="tag" title="Forma de pago">💶 ${esc(c.pago)}</span>`) : ""}</div>`;
+  h += `<div class="row" style="margin-bottom:12px"><span class="tag brand">${esc(c.tarifa || "sin tarifa")}</span>${rutasDe(c).map(r => `<span class="tag">Ruta ${esc(r)}</span>`).join("")}<span class="tag">${c.frec == 14 ? "Quincenal" : c.frec == 7 ? "Semanal" : "Cada " + esc(c.frec) + " días"}</span>${hecho ? `<span class="tag ok">Hoy: ${esc(hecho.res)}</span>` : `<span class="tag ${e.cls}">${esc(e.t)}</span>`}${c.pago ? (esTransf(c.pago) ? `<button class="tag" style="border:0;cursor:pointer;font-family:inherit" data-a="verCuenta" data-id="${esc(c.id)}">🏦 ${esc(c.pago)} ›</button>` : `<span class="tag" title="Forma de pago">💶 ${esc(c.pago)}</span>`) : ""}</div>`;
   h += `<div class="acc" style="margin-bottom:12px">`;
   h += tel ? `<a class="btn sm" href="tel:${esc(tel.replace(/\s/g, ""))}">📞 Llamar</a>` : `<button class="btn sm" disabled>📞 Sin teléfono</button>`;
   h += tel ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(enlaceWhatsapp(c, v))}">💬 Preguntar pedido</a>` : `<button class="btn sm" disabled>💬 Preguntar pedido</button>`;
@@ -1467,14 +1485,16 @@ function datosRutas(v, per, com) {
   const nombres = {}; const k = r => { const n = norm(r || "") || "(sin ruta)"; if (!nombres[n]) nombres[n] = r || "(sin ruta)"; return n; };
   const R = {};
   const fila = n => R[n] || (R[n] = { n, ruta: nombres[n], mProd: 0, vCubierto: 0, vBruta: 0, km: 0, horas: 0, horasFalta: 0, jornadas: 0, ventas: 0, kg: 0, pedidos: 0, visitas: 0, conPedido: 0, aplazadas: 0, noRealizadas: 0, clientes: 0, clientesConPedido: new Set() });
-  v.clientes.filter(deCom).forEach(c => fila(k(c.ruta)).clientes++);
-  v.jornadas.filter(j => deCom(j) && en(j.fecha) && j.km > 0).forEach(j => { const r = fila(k(j.ruta)); r.jornadas++; r.km += j.km; const h = horasJornada(j); if (h) r.horas += h; else r.horasFalta++; });
-  v.pedidos.filter(p => deCom(p) && en(p.fecha || p.creado) && cuentaVenta(p)).forEach(p => { const c = cli[p.cli] || {}; const r = fila(k(c.ruta)); r.pedidos++; r.ventas += impPed(p); r.kg += kgPed(p); r.clientesConPedido.add(p.cli); const m = margenPed(p, v.cfg.margenMin || 15); r.mProd += m.margen; r.vCubierto += m.cubierto; r.vBruta += m.total; });
-  (v.devoluciones || []).filter(d => deCom(d) && en(d.fecha)).forEach(d => { const c = cli[d.cli] || {}; const r = fila(k(c.ruta)); r.ventas -= impDev(d); });
-  // los gastos (tickets) de un día se asignan a la ruta de la jornada de ese día
   const rutaDia = {}; v.jornadas.forEach(j => { rutaDia[j.com + "|" + (j.fecha || "").slice(0, 10)] = j.ruta; });
+  // ventas y visitas de un cliente con varias rutas: a la ruta de la jornada de ese día si es una de las suyas; si no, a su primera ruta
+  const rutaDe = (c, comX, f) => { const rs = rutasDe(c); const j = rutaDia[comX + "|" + (f || "").slice(0, 10)]; return j && rs.includes(j) ? j : (rs[0] || ""); };
+  v.clientes.filter(deCom).forEach(c => (rutasDe(c).length ? rutasDe(c) : [""]).forEach(r => fila(k(r)).clientes++));
+  v.jornadas.filter(j => deCom(j) && en(j.fecha) && j.km > 0).forEach(j => { const r = fila(k(j.ruta)); r.jornadas++; r.km += j.km; const h = horasJornada(j); if (h) r.horas += h; else r.horasFalta++; });
+  v.pedidos.filter(p => deCom(p) && en(p.fecha || p.creado) && cuentaVenta(p)).forEach(p => { const c = cli[p.cli] || {}; const r = fila(k(rutaDe(c, p.com, p.fecha || p.creado))); r.pedidos++; r.ventas += impPed(p); r.kg += kgPed(p); r.clientesConPedido.add(p.cli); const m = margenPed(p, v.cfg.margenMin || 15); r.mProd += m.margen; r.vCubierto += m.cubierto; r.vBruta += m.total; });
+  (v.devoluciones || []).filter(d => deCom(d) && en(d.fecha)).forEach(d => { const c = cli[d.cli] || {}; const r = fila(k(rutaDe(c, d.com, d.fecha))); r.ventas -= impDev(d); });
+  // los gastos (tickets) de un día se asignan a la ruta de la jornada de ese día
   (v.gastos || []).filter(g => deCom(g) && en(g.fecha)).forEach(g => { const r = fila(k(rutaDia[g.com + "|" + (g.fecha || "").slice(0, 10)] || "")); r.gastos = (r.gastos || 0) + (g.imp || 0); });
-  v.visitas.filter(x => deCom(x) && en(x.fecha)).forEach(x => { const c = cli[x.cli] || {}; const r = fila(k(x.ruta || c.ruta)); r.visitas++; if (x.res === "Con pedido") r.conPedido++; if (x.res === "Aplazada por el cliente") r.aplazadas++; if (x.res === "No realizada") r.noRealizadas++; });
+  v.visitas.filter(x => deCom(x) && en(x.fecha)).forEach(x => { const c = cli[x.cli] || {}; const r = fila(k(x.ruta && !/;/.test(x.ruta) ? x.ruta : rutaDe(c, x.com, x.fecha))); r.visitas++; if (x.res === "Con pedido") r.conPedido++; if (x.res === "Aplazada por el cliente") r.aplazadas++; if (x.res === "No realizada") r.noRealizadas++; });
   const cs = costesRuta(v);
   const comision = c => { const x = (v.comerciales || []).find(y => y.usuario === c); return x && x.comision != null ? x.comision : (v.yo.comision != null ? v.yo.comision : 3); };
   const pctCom = com ? comision(com) : (v.yo.comision != null ? v.yo.comision : 3);
@@ -1734,7 +1754,7 @@ VISTAS.completar = (a, v) => {
 };
 A.jornadaOficina = d => {
   const v = D(), com = d.c;
-  const rs = [...new Set(v.clientes.filter(c => c.com === com).map(c => c.ruta).concat((v.plan || []).filter(r => r.com === com).map(r => r.ruta)).filter(Boolean))].sort();
+  const rs = [...new Set(v.clientes.filter(c => c.com === com).flatMap(rutasDe).concat((v.plan || []).filter(r => r.com === com).map(r => r.ruta)).filter(Boolean))].sort();
   modal(`<h2 style="margin-top:0">🚐 Jornada de ${esc(nomCom(v, com))}</h2><input type="hidden" id="jocom" value="${esc(com)}">
     <label class="l" for="jofecha">Día</label><input class="in" id="jofecha" type="date" value="${hoyISO()}" max="${hoyISO()}">
     <label class="l" for="joruta">Ruta</label><input class="in" id="joruta" list="ljo" value="${esc(rs[0] || "")}"><datalist id="ljo">${rs.map(r => `<option value="${esc(r)}">`).join("")}</datalist>
@@ -1769,7 +1789,7 @@ function progresoObjetivos(v, com) {
   const diasMes = new Date(Number(hoy.slice(0, 4)), Number(hoy.slice(5, 7)), 0).getDate();
   const cli = {}; v.clientes.forEach(c => cli[c.id] = c);
   return (v.objetivos || []).filter(o => !com || o.com === com).map(o => {
-    const ruta = c => (cli[c] || {}).ruta === o.ruta;
+    const ruta = c => enRuta(cli[c] || {}, o.ruta);
     const ventas = v.pedidos.filter(p => p.com === o.com && cuentaVenta(p) && (p.fecha || p.creado || "").slice(0, 7) === mes && ruta(p.cli)).reduce((t, p) => t + impPed(p), 0)
       - (v.devoluciones || []).filter(d => d.com === o.com && (d.fecha || "").slice(0, 7) === mes && ruta(d.cli)).reduce((t, d) => t + impDev(d), 0);
     return Object.assign({}, o, { ventas, pct: ventas / o.obj, prevision: dia ? ventas / dia * diasMes : 0, ritmo: dia / diasMes });
@@ -1804,7 +1824,7 @@ function avisosCliente(v, c, hoy) {
   return out;
 }
 function avisosComercial(v, ruta) {
-  return v.clientes.filter(c => !ruta || c.ruta === ruta).map(c => ({ c, avs: avisosCliente(v, c) })).filter(x => x.avs.length).sort((a, b) => (b.avs[0].dias || 0) - (a.avs[0].dias || 0));
+  return v.clientes.filter(c => !ruta || enRuta(c, ruta)).map(c => ({ c, avs: avisosCliente(v, c) })).filter(x => x.avs.length).sort((a, b) => (b.avs[0].dias || 0) - (a.avs[0].dias || 0));
 }
 VISTAS.avisosCom = (a, v) => {
   const rs = rutas(v), hoy = hoyISO();
@@ -1812,7 +1832,7 @@ VISTAS.avisosCom = (a, v) => {
   const l = avisosComercial(v, a.ruta);
   let h = volver() + `<h1>Clientes a vigilar</h1><p class="muted" style="margin-top:-6px">Llevan tiempo sin pedir o han dejado de llevar algo que pedían.</p>`;
   if (rs.length) h += `<div class="chips" style="margin-bottom:12px">${rs.map(r => `<button class="${r === a.ruta ? "on" : ""}" data-a="ruta" data-r="${esc(r)}">${esc(r)} (${avisosComercial(v, r).length})</button>`).join("")}</div>`;
-  return h + `<div class="list">${l.map(({ c, avs }) => `<button class="item" data-a="cliente" data-id="${esc(c.id)}"><div class="grow"><div class="tt">${esc(nombreCli(c))}</div>${avs.map(x => `<div class="meta">⚠ ${esc(x.texto)}</div>`).join("")}</div><div class="end"><span class="tag">${esc(c.ruta || "")}</span></div></button>`).join("") || `<div class="vacio">Ningún cliente a vigilar. ¡Bien!</div>`}</div>`;
+  return h + `<div class="list">${l.map(({ c, avs }) => `<button class="item" data-a="cliente" data-id="${esc(c.id)}"><div class="grow"><div class="tt">${esc(nombreCli(c))}</div>${avs.map(x => `<div class="meta">⚠ ${esc(x.texto)}</div>`).join("")}</div><div class="end"><span class="tag">${esc(rutasDe(c).join(" / "))}</span></div></button>`).join("") || `<div class="vacio">Ningún cliente a vigilar. ¡Bien!</div>`}</div>`;
 };
 
 /* ---------- Panel de gerencia ---------- */
@@ -1924,7 +1944,7 @@ VISTAS.cobros = (a, v) => {
   let h = volver() + `<h1>Cobros</h1>`;
   if (!ofi) {
     const rs = rutas(v); if (a.ruta === undefined) a.ruta = (S.jornada && S.jornada.fecha === hoyISO() && S.jornada.ruta) || rutaDeHoy(v).ruta || "";
-    const cls = v.clientes.filter(c => !a.ruta || c.ruta === a.ruta).map(c => ({ c, t: totalPend(docsPendientes(v, c.id)) })).filter(x => x.t > 0).sort((x, y) => y.t - x.t);
+    const cls = v.clientes.filter(c => !a.ruta || enRuta(c, a.ruta)).map(c => ({ c, t: totalPend(docsPendientes(v, c.id)) })).filter(x => x.t > 0).sort((x, y) => y.t - x.t);
     if (rs.length) h += `<div class="chips">${rs.map(r => `<button class="${r === a.ruta ? "on" : ""}" data-a="ruta" data-r="${esc(r)}">${esc(r)}</button>`).join("")}<button class="${!a.ruta ? "on" : ""}" data-a="ruta" data-r="">Todas</button></div>`;
     h += `<h2>Pendiente de cobro${a.ruta ? " en " + esc(a.ruta) : ""}: ${fE(cls.reduce((t, x) => t + x.t, 0))}</h2><div class="list">${cls.map(({ c, t }) => `<button class="item" data-a="cliente" data-id="${esc(c.id)}"><div class="grow"><div class="tt">${esc(nombreCli(c))}</div><div class="meta">${docsPendientes(v, c.id).length} documento(s)${c.pago ? " · 💶 " + esc(c.pago) : ""}</div></div><b class="num">${fE(t)}</b></button>`).join("") || `<div class="vacio">Nadie debe nada en esta ruta.</div>`}</div>`;
     const mes = hoyISO().slice(0, 7), mios = (v.cobros || []).filter(c => (c.fecha || "").slice(0, 7) === mes);
@@ -2264,7 +2284,7 @@ A.guardarVisita = d => {
   const nota = ($("#vnota") || {}).value || "", nueva = ($("#vnueva") || {}).value || "";
   if (d.res === "No realizada" && !nota.trim()) { $("#vnota").classList.add("err"); toast("Pon el motivo"); return; }
   if (d.res === "Aplazada por el cliente" && !nueva) { toast("Pon la fecha a la que vuelves"); return; }
-  encola("visita", { id: "v" + uid(), cli: d.id, fecha: ahoraISO(), res: d.res, nota: nota.trim(), nueva });
+  encola("visita", { id: "v" + uid(), cli: d.id, fecha: ahoraISO(), res: d.res, nota: nota.trim(), nueva, ruta: rutaDelDia(D().clientes.find(x => x.id === d.id) || {}, D().yo.usuario) });
   cierraModal(); toast("Visita apuntada");
   if (actual().v === "cliente" && pila.length > 1 && pila[pila.length - 2].v === "ruta") atras(); else pinta();
 };

@@ -156,7 +156,7 @@ table.t td.n,table.t th.n{text-align:right;font-variant-numeric:tabular-nums;whi
 <div id="toast"></div>
 <script>
 "use strict";
-const VERSION = "2.8";
+const VERSION = "2.9";
 const DEMO = /*DEMO*/null;
 
 /* ================= Utilidades ================= */
@@ -1966,13 +1966,25 @@ A.cobrar = d => {
   modal(`<h2 style="margin-top:0">💶 Cobro de ${esc(nombreCli(c))}</h2>${c.pago ? `<div class="aviso" style="margin-top:0">Forma de pago de este cliente: <b>${esc(c.pago)}</b>${cobraSolo(c.pago) ? ". Se le pasa el giro: normalmente no se cobra en mano." : esReposicionPago(c.pago) ? ". Paga el pedido anterior al entregarle el siguiente." : ""}</div>` : ""}
     ${ds.length ? `<label class="l">¿Qué paga? Marca este pedido, los anteriores o varios</label><div class="list">${ds.map((x, i) => `<label class="card row" style="padding:10px 12px;cursor:pointer${d.ped && x.ped === d.ped ? ";border-color:var(--ok)" : ""}"><input type="checkbox" class="cdoc" data-i="cdoc" data-n="${i}" ${d.ped && x.ped === d.ped ? "checked" : ""} style="width:24px;height:24px"><span class="grow">${esc(x.doc)}${d.ped && x.ped === d.ped ? ` <span class="tag ok">este pedido</span>` : ""}<div class="muted small">${fF(x.fecha)}${x.saldo < x.imp ? " · queda " + fE(x.saldo) + " de " + fE(x.imp) : ""}</div></span><b class="num">${fE(x.saldo)}</b></label>`).join("")}</div>` : `<p class="muted">No tiene documentos pendientes en la app. Puedes apuntar un cobro a cuenta.</p>`}
     <label class="l" for="cimp">Importe cobrado (€)</label><input class="in" id="cimp" inputmode="decimal" placeholder="0,00" value="${(() => { const x = d.ped && ds.find(y => y.ped === d.ped); return x ? x.saldo.toFixed(2).replace(".", ",") : ""; })()}"><div class="muted small" style="margin-top:4px">Al marcar documentos se pone su importe; puedes cambiarlo si paga una parte.</div>
-    <label class="l">Forma de pago</label><div class="chips" style="flex-wrap:wrap">${FORMAS.map(f => `<button class="${f === fc ? "on" : ""}" data-a="cforma" data-v="${f}">${f}</button>`).join("")}</div><input type="hidden" id="cforma" value="${fc}"><div id="ctransf" style="display:${fc === "Transferencia" ? "block" : "none"}">${bloqueCuenta(v)}</div>
+    <label class="l">Forma de pago</label><div class="chips" style="flex-wrap:wrap">${FORMAS.map(f => `<button class="${f === fc ? "on" : ""}" data-a="cforma" data-v="${f}">${f}</button>`).join("")}</div><input type="hidden" id="cforma" value="${fc}"><div id="ctransf" style="display:${fc === "Transferencia" ? "block" : "none"}">${bloqueCuenta(v)}</div><div id="ctpv" style="display:${fc === "Tarjeta" ? "block" : "none"};margin-top:10px"><button class="btn pri wide" data-a="abrirTpv">💳 Cobrar con Ruralvía TPV</button><div class="muted small" style="margin-top:4px">Copia el importe y abre la app del TPV. Pégalo allí, cobra y vuelve aquí a «Guardar cobro».</div></div>
     <label class="l" for="cnota">Nota (opcional)</label><input class="in" id="cnota" placeholder="Ej.: nº de talón, vencimiento del pagaré…">
     <div class="g2" style="margin-top:14px"><button class="btn" data-a="cerrarModal">Cancelar</button><button class="btn ok" data-a="guardarCobro" data-id="${esc(d.id)}">Guardar cobro</button></div>`);
   window._cdocs = ds;
   document.querySelectorAll(".cdoc").forEach(x => x.addEventListener("change", () => { const t = r2([...document.querySelectorAll(".cdoc")].filter(y => y.checked).reduce((s2, y) => s2 + ds[Number(y.dataset.n)].saldo, 0)); $("#cimp").value = t > 0 ? t.toFixed(2).replace(".", ",") : ""; $("#cimp").classList.remove("err"); }));
 };
-A.cforma = (d, el) => { $("#cforma").value = d.v; const ct = $("#ctransf"); if (ct) ct.style.display = d.v === "Transferencia" ? "block" : "none"; el.parentNode.querySelectorAll("button").forEach(b => b.classList.toggle("on", b === el)); };
+A.cforma = (d, el) => { $("#cforma").value = d.v; const ct = $("#ctransf"); if (ct) ct.style.display = d.v === "Transferencia" ? "block" : "none"; const cp = $("#ctpv"); if (cp) cp.style.display = d.v === "Tarjeta" ? "block" : "none"; el.parentNode.querySelectorAll("button").forEach(b => b.classList.toggle("on", b === el)); };
+// app del TPV en el móvil (Android): Ruralvía TPV Smartphone de Caja Rural (Redsys)
+const TPV_APP = "ruralvia.tpv";
+A.abrirTpv = () => {
+  const imp = numVal($("#cimp").value);
+  if (!(imp > 0)) { $("#cimp").classList.add("err"); toast("Pon primero el importe a cobrar"); return; }
+  $("#cimp").classList.remove("err"); const txt = imp.toFixed(2).replace(".", ",");
+  try { navigator.clipboard.writeText(txt); } catch (e) {}
+  const n = $("#cnota"); if (n && !n.value.trim()) n.value = "Cobrado con Ruralvía TPV";
+  if (!/android/i.test(navigator.userAgent)) { toast("Importe copiado: " + txt + " €. La app del TPV solo funciona en Android", 4000); return; }
+  toast("Importe copiado: " + txt + " €. Pégalo en el TPV", 4000);
+  setTimeout(() => { location.href = "intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=" + TPV_APP + ";S.browser_fallback_url=" + encodeURIComponent("https://play.google.com/store/apps/details?id=" + TPV_APP) + ";end"; }, 300);
+};
 A.guardarCobro = d => {
   const imp = numVal($("#cimp").value), ds = window._cdocs || [];
   if (!(imp > 0)) { $("#cimp").classList.add("err"); toast("Pon el importe cobrado"); return; }

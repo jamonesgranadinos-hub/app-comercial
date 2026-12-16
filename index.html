@@ -156,7 +156,7 @@ table.t td.n,table.t th.n{text-align:right;font-variant-numeric:tabular-nums;whi
 <div id="toast"></div>
 <script>
 "use strict";
-const VERSION = "2.6";
+const VERSION = "2.7";
 const DEMO = /*DEMO*/null;
 
 /* ================= Utilidades ================= */
@@ -1255,7 +1255,7 @@ document.addEventListener("keydown", e => { const el = e.target; if (e.key !== "
 A.firmarAlbaran = d => {
   const v = D(), p = v.pedidos.find(x => x.id === d.id); if (!p) return;
   const c = v.cli(p.cli) || {};
-  modal(`<h2 style="margin-top:0">✍ Firma del cliente</h2><p class="muted" style="margin-top:0">${esc(nombreCli(c))} · ${fE(impPed(p))} sin IVA · ${fKg(kgPed(p))}</p>
+  modal(`<h2 style="margin-top:0">✍ Firma del cliente</h2><p class="muted" style="margin-top:0">${esc(nombreCli(c))} · ${fKg(kgPed(p))}<br>${fE(impPed(p))} sin IVA · <b style="color:var(--ink)">${fE(conIva(v, impPed(p)))} con IVA</b></p>
     <div style="position:relative"><canvas id="firma" style="width:100%;height:190px;border:2px dashed var(--line, #ccc);border-radius:12px;background:#fff;touch-action:none"></canvas>
     <button class="btn sm" style="position:absolute;right:8px;top:8px" data-a="borrarFirma">Borrar</button></div>
     <p class="muted small" style="margin:4px 0 0">Que firme con el dedo dentro del recuadro.</p>
@@ -1343,8 +1343,13 @@ async function pdfAlbaran(id) {
   });
   y += 2;
   doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(30); doc.text("Kilos: " + fN(r2(tKg), 2) + " kg", M, y);
-  doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.text("Total sin IVA: " + fE(r2(tImp)), W - M, y, { align: "right" });
-  y += 5; doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(...GRIS); doc.text("IVA no incluido: se aplicará en la factura.", W - M, y, { align: "right" });
+  // totales: sin IVA, IVA y con IVA (todos los productos van al mismo tipo, Config › «IVA de los productos (%)»)
+  const base = r2(tImp), tot = conIva(v, base), cuota = r2(tot - base), xE = W - M, xL = W - M - 62;
+  doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(30);
+  doc.text("Importe sin IVA", xL, y); doc.text(fE(base), xE, y, { align: "right" });
+  y += 5.5; doc.text("IVA " + fN(ivaPct(v), 0) + " %", xL, y); doc.text(fE(cuota), xE, y, { align: "right" });
+  y += 2.5; doc.setDrawColor(120); doc.setLineWidth(0.3); doc.line(xL, y, xE, y);
+  y += 5.5; doc.setFont("helvetica", "bold"); doc.setFontSize(12.5); doc.text("TOTAL con IVA", xL, y); doc.text(fE(tot), xE, y, { align: "right" });
   if (p.obs) { y += 8; doc.setFontSize(9); doc.setTextColor(30); doc.text(doc.splitTextToSize("Observaciones: " + p.obs, W - 2 * M), M, y); }
   // firma
   y = Math.max(y + 12, 235); if (y > 262) { doc.addPage(); y = 30; }
@@ -2407,7 +2412,7 @@ A.revisarPedido = () => {
   const sinKg = b.lineas.filter(l => l.u === "kg" && !l.kg);
   const c = v.cli(b.cli) || { nc: b.cliN };
   const pasa = furgo ? b.lineas.filter(l => l.cant > stM[norm(l.n)].cant + 1e-9) : [];
-  let h = `<h2 style="margin-top:0">${furgo ? "¿Registrar la venta?" : "¿Enviar el pedido?"}</h2><p><b>${esc(nombreCli(c))}</b> · ${esc(b.tarifa)}</p><div class="tw"><table class="t">${b.lineas.map(l => { const cc = lineaCalc(l); return `<tr><td>${esc(l.n)}${l.d ? ` <span class="tag">−${fN(l.d, 1)}%</span>` : ""}</td><td class="n">${fN(l.cant, l.cant % 1 ? 1 : 0)} ${udTxt(l.u, l.cant)}</td><td class="n">${cc.imp == null ? "según peso" : fE(cc.imp)}</td></tr>`; }).join("")}<tr><td><b>Total${furgo ? "" : " estimado"}</b></td><td class="n">${fKg(t.kg)}</td><td class="n"><b>${fE(t.imp)}</b></td></tr></table></div>`;
+  let h = `<h2 style="margin-top:0">${furgo ? "¿Registrar la venta?" : "¿Enviar el pedido?"}</h2><p><b>${esc(nombreCli(c))}</b> · ${esc(b.tarifa)}</p><div class="tw"><table class="t">${b.lineas.map(l => { const cc = lineaCalc(l); return `<tr><td>${esc(l.n)}${l.d ? ` <span class="tag">−${fN(l.d, 1)}%</span>` : ""}</td><td class="n">${fN(l.cant, l.cant % 1 ? 1 : 0)} ${udTxt(l.u, l.cant)}</td><td class="n">${cc.imp == null ? "según peso" : fE(cc.imp)}</td></tr>`; }).join("")}<tr><td><b>Total${furgo ? "" : " estimado"} sin IVA</b></td><td class="n">${fKg(t.kg)}</td><td class="n"><b>${fE(t.imp)}</b></td></tr>${furgo ? `<tr><td><b>Total con IVA (${fN(ivaPct(v), 0)} %)</b></td><td></td><td class="n"><b>${fE(conIva(v, t.imp))}</b></td></tr>` : ""}</table></div>`;
   { const nb = esRepo(b) ? 0 : b.lineas.filter(l => { const mn = infoProd(l.n).min; return l.u !== "sup" && mn && lineaCalc(l).neto < mn - 0.005; }).length; if (nb) h += `<div class="aviso bad">⚠ ${nb} producto(s) por debajo del precio mínimo. Se envía igualmente y la oficina recibirá un aviso.</div>`; }
   if (furgo) h += `<div class="aviso">Sale de tu furgoneta y queda como venta servida (no va a fábrica).</div>` + (pasa.length ? `<div class="aviso bad">Vendes más de lo que figura en la furgoneta (${pasa.map(l => esc(l.n)).join(", ")}). Se queda en negativo y se avisa a la oficina.</div>` : "");
   else if (esRepo(b)) h += `<div class="aviso">Va a la oficina como pedido a fábrica del cliente Autoventa.</div>`;

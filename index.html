@@ -156,7 +156,7 @@ table.t td.n,table.t th.n{text-align:right;font-variant-numeric:tabular-nums;whi
 <div id="toast"></div>
 <script>
 "use strict";
-const VERSION = "2.9";
+const VERSION = "2.10";
 const DEMO = /*DEMO*/null;
 
 /* ================= Utilidades ================= */
@@ -1457,7 +1457,8 @@ VISTAS.bandeja = (a, v) => {
   let h = volver() + `<h1>Bandeja de oficina</h1><div class="chips">${[["prep", "En preparación"], ["fin", "Preparados"], ["furgo", "Ventas de furgoneta"], ["canc", "Cancelados"]].map(([k, l]) => `<button class="${k === est ? "on" : ""}" data-a="filtroBandeja" data-e="${k}">${l} (${de(k).length})</button>`).join("")}</div>`;
   if ((v.comerciales || []).length > 1) h += `<div class="chips" style="margin-top:6px"><button class="${!com ? "on" : ""}" data-a="filtroBandejaCom" data-c="">Todos</button>${v.comerciales.map(x => `<button class="${x.usuario === com ? "on" : ""}" data-a="filtroBandejaCom" data-c="${esc(x.usuario)}">${esc(x.nombre)}</button>`).join("")}</div>`;
   h += `<div class="list" style="margin-top:12px">${lista.map(p => { const sig = siguienteEstado(p.estado);
-    return `<div>${filaPedido(p)}${sig ? `<button class="btn sm pri wide" style="margin-top:6px" data-a="estado" data-id="${esc(p.id)}" data-e="${esc(sig)}">${esc(VERBO[sig])} ›</button>` : ""}</div>`; }).join("") || `<div class="vacio">Nada aquí.</div>`}</div>`;
+    const faltaAlb = sig === "Preparado" && p.modo !== "furgoneta" && !tieneAlb(p);
+    return `<div>${filaPedido(p)}${sig ? (faltaAlb ? `<button class="btn sm pri wide" style="margin-top:6px" data-a="albaran" data-id="${esc(p.id)}">📄 Meter albarán y marcar preparado ›</button>` : `<button class="btn sm pri wide" style="margin-top:6px" data-a="estado" data-id="${esc(p.id)}" data-e="${esc(sig)}">${esc(VERBO[sig])} ›</button>`) : ""}</div>`; }).join("") || `<div class="vacio">Nada aquí.</div>`}</div>`;
   return h;
 };
 
@@ -2493,6 +2494,9 @@ A.guardarAlbaran = d => {
   toast("Albarán guardado"); atras();
 };
 A.estado = d => {
+  // pedido a fábrica: no se puede marcar «Preparado» hasta meter los datos del albarán
+  { const p = D().pedidos.find(x => x.id === d.id);
+    if (d.e === "Preparado" && p && p.modo !== "furgoneta" && !tieneAlb(p)) { modal(`<h2 style="margin-top:0">📄 Falta el albarán</h2><p>Para marcar este pedido como <b>Preparado</b>, primero mete los datos del albarán (unidades, kilos y precios reales).</p><div class="g2"><button class="btn" data-a="cerrarModal">Cancelar</button><button class="btn pri" data-a="albaran" data-id="${esc(d.id)}">📄 Meter albarán</button></div>`); return; } }
   if (d.e === "Cancelado" && !d.ok) { modal(`<h2 style="margin-top:0">¿Cancelar el pedido?</h2><p class="muted">El comercial lo verá como cancelado. Si te equivocas, puedes volver a ponerlo «En preparación».</p><div class="g2"><button class="btn" data-a="cerrarModal">No</button><button class="btn danger" data-a="estado" data-id="${esc(d.id)}" data-e="Cancelado" data-ok="1">Sí, cancelar</button></div>`); return; }
   cierraModal(); encola("estado", { id: d.id, estado: d.e }); toast("Pedido: " + d.e); pinta();
 };

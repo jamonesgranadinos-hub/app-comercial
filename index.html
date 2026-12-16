@@ -156,7 +156,7 @@ table.t td.n,table.t th.n{text-align:right;font-variant-numeric:tabular-nums;whi
 <div id="toast"></div>
 <script>
 "use strict";
-const VERSION = "2.7";
+const VERSION = "2.8";
 const DEMO = /*DEMO*/null;
 
 /* ================= Utilidades ================= */
@@ -897,6 +897,8 @@ VISTAS.pedido = (a, v) => {
       ${ok && /^https?:/.test(p.albPdf) ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(p.albPdf)}">📄 Ver</a>` : ""}</div>
       ${puede ? `<div class="g2" style="margin-top:10px"><button class="btn ${p.albPdf ? "" : "ok"}" data-a="firmarAlbaran" data-id="${esc(p.id)}">${p.albPdf ? "✍ Firmar de nuevo" : "✍ Firmar albarán"}</button>${(S.firmas || {})[p.id] ? `<button class="btn" data-a="reenviarAlbaran" data-id="${esc(p.id)}">📤 Enviar al cliente</button>` : ""}</div>` : ""}</div>`;
   }
+  { const dp = docsPendientes(v, p.cli), este = dp.find(x => x.ped === p.id), otros = dp.filter(x => x.ped !== p.id);
+    if ((este || otros.length) && (!v.yo.admin || p.com === v.yo.usuario)) h += `<div class="card" style="margin-bottom:12px;border-color:var(--ok)"><div class="row"><div class="grow"><b>💶 ${este ? "Por cobrar: " + fE(este.saldo) + " con IVA" : p.modo === "furgoneta" || p.alb ? "Este pedido está cobrado" : "Este pedido se cobra cuando tenga albarán"}</b>${otros.length ? `<div class="muted small">Además debe ${fE(totalPend(otros))} de ${otros.length} documento(s) anterior(es)</div>` : ""}</div><button class="btn ok" data-a="cobrar" data-id="${esc(p.cli)}" data-ped="${esc(p.id)}">💶 Cobrar</button></div></div>`; }
   if (esRepo(p)) h += `<div class="aviso" style="margin-top:0">🔄 Reposición de la furgoneta${v.yo.admin ? " de " + esc(nomCom(v, p.com)) : ""}. ${tieneAlb(p) ? "Lo servido ya está en el stock de la furgoneta." : "Cuando se metan los datos del albarán, lo servido entra solo en el stock de la furgoneta."}</div>`;
   h += `<div class="card" style="margin-bottom:12px"><b>${esc(p.cliN || nombreCli(c))}</b>${p.cliCod ? ` <span class="muted">(cód. ${esc(p.cliCod)})</span>` : ""}<div class="muted small">Tarifa ${esc(p.tarifa || "")}${p.entrega ? " · entrega deseada " + fFL(p.entrega) : ""}</div>${p.obs ? `<div style="margin-top:6px">📝 ${esc(p.obs)}</div>` : ""}${p.motivo ? `<div class="small" style="margin-top:4px">Motivo descuento: ${esc(p.motivo)}</div>` : ""}${p.avisoDesc ? `<div class="aviso bad">${esc(p.avisoDesc)}</div>` : ""}</div>`;
   h += `<div class="tw"><table class="t"><tr><th>Producto</th><th class="n">Cant.</th><th class="n">Precio</th><th class="n">Importe</th></tr>${lin.map(l => { const cc = p.pend ? lineaCalc(l) : { imp: l.imp, kg: l.kg, neto: l.neto }; return `<tr><td>${esc(l.n)}${l.ref ? `<div class="muted small">${esc(l.ref)}</div>` : ""}${l.promo ? `<div class="small" style="color:var(--ok)">🎁 ${esc(l.promo)} −${fN(l.dp, l.dp % 1 ? 2 : 0)}%</div>` : ""}${l.obs ? `<div class="small">📝 ${esc(l.obs)}</div>` : ""}</td><td class="n">${fN(l.cant, l.cant % 1 ? 1 : 0)} ${udTxt(l.u, l.cant)}${l.u === "kg" && cc.kg ? `<div class="muted small">≈${fKg(cc.kg)}</div>` : ""}</td><td class="n">${fE(cc.neto != null ? cc.neto : l.p)}${l.u === "ud" ? "" : "/kg"}${l.d ? `<div class="muted small">−${fN(l.d, 1)}%</div>` : ""}</td><td class="n">${cc.imp == null || cc.imp === "" ? "según peso" : fE(cc.imp)}</td></tr>`; }).join("")}
@@ -1290,7 +1292,7 @@ async function hacerAlbaran(id, firma, firmante) {
     S.cola.push({ id: uid(), tipo: "albaranFirmado", datos: { id, pdf: url.replace(/^data:[^;]*;/, "data:application/pdf;"), firmante }, ts: Date.now() }); cambia(); sync();
     window._albaran = { id, blob };
     modal(`<h2 style="margin-top:0">✅ Albarán hecho</h2><p>Se guarda en la carpeta de la oficina «Albaranes de autoventa». Ahora mándaselo al cliente.</p>
-      <button class="btn ok wide" data-a="enviarAlbaran">📤 Enviar al cliente (WhatsApp, correo…)</button><button class="btn wide" style="margin-top:8px" data-a="cerrarModal">Más tarde</button>`);
+      <button class="btn ok wide" data-a="enviarAlbaran">📤 Enviar al cliente (WhatsApp, correo…)</button>${(() => { const p = D().pedidos.find(y => y.id === id); return p ? `<button class="btn ok wide" style="margin-top:8px" data-a="cobrar" data-id="${esc(p.cli)}" data-ped="${esc(id)}">💶 Cobrar ahora</button>` : ""; })()}<button class="btn wide" style="margin-top:8px" data-a="cerrarModal">Más tarde</button>`);
     pinta();
   } catch (e) { cierraModal(); toast("No se ha podido hacer el albarán" + (navigator.onLine ? "" : ": abre la app una vez con conexión")); }
 }
@@ -1952,19 +1954,23 @@ A.compartirCuenta = d => { const v = D(), t = textoCuenta(v, v.cli(d.id)); if (n
 function docsPendientes(v, cliId) {
   const cobrado = {}; (v.cobros || []).forEach(c => (c.docs || []).forEach(d => cobrado[d.k] = (cobrado[d.k] || 0) + (d.imp || 0)));
   const docs = (v.pendientes || []).filter(p => !cliId || p.cli === cliId).map(p => Object.assign({}, p))
-    .concat(v.pedidos.filter(p => (!cliId || p.cli === cliId) && p.alb && p.totIva > 0 && cuentaVenta(p)).map(p => ({ k: "A:" + p.id, cli: p.cli, doc: "Albarán " + p.alb, fecha: p.fAlb || p.fecha, imp: p.totIva })));
+    .concat(v.pedidos.filter(p => (!cliId || p.cli === cliId) && p.alb && p.totIva > 0 && cuentaVenta(p)).map(p => ({ k: "A:" + p.id, ped: p.id, cli: p.cli, doc: "Albarán " + p.alb, fecha: p.fAlb || p.fecha, imp: p.totIva })))
+    // ventas de la furgoneta: se pueden cobrar en el momento, aunque aún no estén enviadas (importe con IVA)
+    .concat(v.pedidos.filter(p => (!cliId || p.cli === cliId) && p.modo === "furgoneta" && cuentaVenta(p) && !(p.alb && p.totIva > 0) && impPed(p) > 0)
+      .map(p => ({ k: "A:" + p.id, ped: p.id, cli: p.cli, doc: "Venta " + (p.num || "de hoy (por enviar)"), fecha: p.fecha || p.creado, imp: conIva(v, impPed(p)) })));
   return docs.map(d => Object.assign(d, { saldo: r2(d.imp - (cobrado[d.k] || 0)) })).filter(d => d.saldo > 0.009).sort((a, b) => ((a.fecha || "") < (b.fecha || "") ? -1 : 1));
 }
 const totalPend = ds => r2(ds.reduce((t, d) => t + d.saldo, 0));
 A.cobrar = d => {
   const v = D(), c = v.cli(d.id), ds = docsPendientes(v, d.id), fc = formaCobro(c.pago) || FORMAS[0];
   modal(`<h2 style="margin-top:0">💶 Cobro de ${esc(nombreCli(c))}</h2>${c.pago ? `<div class="aviso" style="margin-top:0">Forma de pago de este cliente: <b>${esc(c.pago)}</b>${cobraSolo(c.pago) ? ". Se le pasa el giro: normalmente no se cobra en mano." : esReposicionPago(c.pago) ? ". Paga el pedido anterior al entregarle el siguiente." : ""}</div>` : ""}
-    ${ds.length ? `<label class="l">¿Qué documentos paga?</label><div class="list">${ds.map((x, i) => `<label class="card row" style="padding:10px 12px;cursor:pointer"><input type="checkbox" class="cdoc" data-i="cdoc" data-n="${i}" style="width:24px;height:24px"><span class="grow">${esc(x.doc)}<div class="muted small">${fF(x.fecha)}${x.saldo < x.imp ? " · queda " + fE(x.saldo) + " de " + fE(x.imp) : ""}</div></span><b class="num">${fE(x.saldo)}</b></label>`).join("")}</div>` : `<p class="muted">No tiene documentos pendientes en la app. Puedes apuntar un cobro a cuenta.</p>`}
-    <label class="l" for="cimp">Importe cobrado (€)</label><input class="in" id="cimp" inputmode="decimal" placeholder="0,00">
+    ${ds.length ? `<label class="l">¿Qué paga? Marca este pedido, los anteriores o varios</label><div class="list">${ds.map((x, i) => `<label class="card row" style="padding:10px 12px;cursor:pointer${d.ped && x.ped === d.ped ? ";border-color:var(--ok)" : ""}"><input type="checkbox" class="cdoc" data-i="cdoc" data-n="${i}" ${d.ped && x.ped === d.ped ? "checked" : ""} style="width:24px;height:24px"><span class="grow">${esc(x.doc)}${d.ped && x.ped === d.ped ? ` <span class="tag ok">este pedido</span>` : ""}<div class="muted small">${fF(x.fecha)}${x.saldo < x.imp ? " · queda " + fE(x.saldo) + " de " + fE(x.imp) : ""}</div></span><b class="num">${fE(x.saldo)}</b></label>`).join("")}</div>` : `<p class="muted">No tiene documentos pendientes en la app. Puedes apuntar un cobro a cuenta.</p>`}
+    <label class="l" for="cimp">Importe cobrado (€)</label><input class="in" id="cimp" inputmode="decimal" placeholder="0,00" value="${(() => { const x = d.ped && ds.find(y => y.ped === d.ped); return x ? x.saldo.toFixed(2).replace(".", ",") : ""; })()}"><div class="muted small" style="margin-top:4px">Al marcar documentos se pone su importe; puedes cambiarlo si paga una parte.</div>
     <label class="l">Forma de pago</label><div class="chips" style="flex-wrap:wrap">${FORMAS.map(f => `<button class="${f === fc ? "on" : ""}" data-a="cforma" data-v="${f}">${f}</button>`).join("")}</div><input type="hidden" id="cforma" value="${fc}"><div id="ctransf" style="display:${fc === "Transferencia" ? "block" : "none"}">${bloqueCuenta(v)}</div>
     <label class="l" for="cnota">Nota (opcional)</label><input class="in" id="cnota" placeholder="Ej.: nº de talón, vencimiento del pagaré…">
     <div class="g2" style="margin-top:14px"><button class="btn" data-a="cerrarModal">Cancelar</button><button class="btn ok" data-a="guardarCobro" data-id="${esc(d.id)}">Guardar cobro</button></div>`);
   window._cdocs = ds;
+  document.querySelectorAll(".cdoc").forEach(x => x.addEventListener("change", () => { const t = r2([...document.querySelectorAll(".cdoc")].filter(y => y.checked).reduce((s2, y) => s2 + ds[Number(y.dataset.n)].saldo, 0)); $("#cimp").value = t > 0 ? t.toFixed(2).replace(".", ",") : ""; $("#cimp").classList.remove("err"); }));
 };
 A.cforma = (d, el) => { $("#cforma").value = d.v; const ct = $("#ctransf"); if (ct) ct.style.display = d.v === "Transferencia" ? "block" : "none"; el.parentNode.querySelectorAll("button").forEach(b => b.classList.toggle("on", b === el)); };
 A.guardarCobro = d => {

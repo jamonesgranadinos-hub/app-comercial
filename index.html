@@ -156,7 +156,7 @@ table.t td.n,table.t th.n{text-align:right;font-variant-numeric:tabular-nums;whi
 <div id="toast"></div>
 <script>
 "use strict";
-const VERSION = "2.10";
+const VERSION = "2.11";
 const DEMO = /*DEMO*/null;
 
 /* ================= Utilidades ================= */
@@ -462,7 +462,7 @@ function clasifica(n, g, u) {
   if (/^Jam/.test(fam)) {
     if (/taquitos|magras|picadillo/.test(nn)) pres = "Taquitos y magras";
     else if (/loncheado|lonchas|cortado|plato|sobre|bandeja/.test(nn)) pres = "Loncheado";
-    else if (/deshuesad|maza|bloque|troceado/.test(nn)) pres = "Deshuesado";
+    else if (/deshuesad|maza|babilla|punta|bloque|troceado/.test(nn)) pres = "Deshuesado";
     else pres = "Con hueso";
   } else if (fam === "Embutidos") pres = /loncheado|lonchas|sobre|variado/.test(nn) || (u === "ud" && /\d\s?g\b/.test(nn)) ? "Loncheado" : "En pieza";
   return { fam: fam, pres: pres };
@@ -2360,8 +2360,8 @@ A.borrarBorrador = () => {
   delete S.borradores[b.id]; cambia(); toast("Pedido eliminado"); atras();
 };
 let qcCtx = null;
-/* unidades por caja (solo si la tarifa trae un número claro) */
-function udsCaja(x) { const t = String(x && x.caja != null ? x.caja : "").trim(); return x && x.u !== "sup" && /^\d+$/.test(t) && parseInt(t) > 1 ? parseInt(t) : 0; }
+/* unidades por caja (solo si la tarifa trae un número claro). Los jamones y paletas con hueso se venden por piezas: sin cajas */
+function udsCaja(x) { const t = String(x && x.caja != null ? x.caja : "").trim(); if (!(x && x.u !== "sup" && /^\d+$/.test(t) && parseInt(t) > 1)) return 0; if (x.n && catDe({ n: x.n, g: x.g, u: x.u }).pres === "Con hueso") return 0; return parseInt(t); }
 const nomSuelta = u => u === "kg" ? "Piezas" : u === "sup" ? "Kilos" : "Unidades";
 const pasoQ = (id, lab, val, extra) => `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;margin:8px 0"><div><b>${lab}</b>${extra ? `<div class="muted small">${extra}</div>` : ""}</div><div class="step"><button data-a="qcMas" data-f="${id}" data-n="-1" aria-label="Menos ${lab}">−</button><input class="in" id="${id}" inputmode="decimal" value="${esc(String(val).replace(".", ","))}" data-i="qcant" style="width:84px;font-size:22px"><button data-a="qcMas" data-f="${id}" data-n="1" aria-label="Más ${lab}">+</button></div></div>`;
 A.addProd = d => {

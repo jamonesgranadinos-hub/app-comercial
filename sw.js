@@ -1,5 +1,5 @@
 // APP COMERCIAL · funciona sin conexión y se actualiza sola
-const CACHE = "appcomercial-v52";
+const CACHE = "appcomercial-v53";
 const DOCS = "appcomercial-docs"; // PDF del catálogo: se guarda la primera vez que se abre y no se borra al actualizar la app
 const FILES = ["./", "index.html", "manifest.webmanifest", "logo.png", "icon-192.png", "icon-512.png", "apple-touch-icon.png",
   "lib/jspdf.umd.min.js", "lib/jsQR.min.js", "fuentes/atkinson-400.woff2", "fuentes/atkinson-700.woff2", "fuentes/bricolage.woff2"];
@@ -7,7 +7,7 @@ self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(u => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== DOCS).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith("appcomercial-") && k !== CACHE && k !== DOCS).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener("fetch", e => {
   const req = e.request, url = new URL(req.url);

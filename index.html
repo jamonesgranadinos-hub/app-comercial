@@ -156,7 +156,7 @@ table.t td.n,table.t th.n{text-align:right;font-variant-numeric:tabular-nums;whi
 <div id="toast"></div>
 <script>
 "use strict";
-const VERSION = "2.11";
+const VERSION = "2.12";
 const DEMO = /*DEMO*/null;
 
 /* ================= Utilidades ================= */
@@ -679,6 +679,7 @@ VISTAS.cliente = (a, v) => {
   h += c.dir || c.pob ? `<a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([c.dir, c.cp, c.pob, c.prov].filter(Boolean).join(", "))}">📍 Mapa</a>` : "";
   h += `</div>`;
   const pdte = docsPendientes(v, c.id);
+  if (noCobra(c)) h += avisoNoCobra(c);
   if (pdte.length) h += `<div class="card" style="margin-bottom:12px;border-color:var(--warn)"><div class="row"><div class="grow"><b>Pendiente de cobro: ${fE(totalPend(pdte))}</b><div class="muted small">${pdte.map(x => esc(x.doc) + " " + fE(x.saldo)).join(" · ")}</div>${c.pago ? `<div class="small" style="margin-top:4px">Forma de pago: <b>${esc(c.pago)}</b>${cobraSolo(c.pago) ? " · se le pasa el giro al banco, no hay que cobrarle en mano" : esReposicionPago(c.pago) ? " · paga el pedido anterior al entregarle el siguiente" : ""}${esTransf(c.pago) ? ` <button class="btn sm" data-a="verCuenta" data-id="${esc(c.id)}">🏦 Ver cuenta</button>` : ""}</div>` : ""}</div><button class="btn sm ok" data-a="cobrar" data-id="${esc(c.id)}">💶 Cobrar</button></div></div>`;
   const avs = avisosCliente(v, c);
   if (avs.length) h += `<div class="aviso">${avs.map(x => "⚠ " + esc(x.texto)).join("<br>")}</div>`;
@@ -695,7 +696,7 @@ VISTAS.cliente = (a, v) => {
     h += `<h2>Lo que suele pedir</h2><div class="card" style="padding:4px 0">${hab.slice(0, 8).map(x => `<div class="prod"><div class="grow"><div class="pn">${esc(x.n)}</div><div class="pm">${x.veces} pedido(s) · último: ${fN(x.ult.cant)} ${udTxt(x.ult.u, x.ult.cant)} el ${fF(x.fecha)}</div></div></div>`).join("")}</div>
       <button class="btn wide" style="margin-top:10px" data-a="repetir" data-id="${esc(peds[0] ? peds[0].id : "")}" ${peds[0] ? "" : "disabled"}>↻ Repetir el último pedido</button>`;
   }
-  h += `<div class="g2" style="margin-top:14px">${pdte.length ? "" : `<button class="btn" data-a="cobrar" data-id="${esc(c.id)}">💶 Apuntar cobro</button>`}<button class="btn" data-a="devolucion" data-id="${esc(c.id)}">↩ Devolución</button></div>`;
+  h += `<div class="g2" style="margin-top:14px">${pdte.length || noCobra(c) ? "" : `<button class="btn" data-a="cobrar" data-id="${esc(c.id)}">💶 Apuntar cobro</button>`}<button class="btn" data-a="devolucion" data-id="${esc(c.id)}">↩ Devolución</button></div>`;
   const devsC = (v.devoluciones || []).filter(d => d.cli === c.id);
   if (devsC.length) h += `<h2>Devoluciones</h2><div class="card" style="padding:4px 0">${devsC.slice(-5).reverse().map(d => `<div class="prod"><div class="grow"><div class="pn">${esc(d.num || "Por enviar")} · ${esc(d.motivo)}</div><div class="pm">${fFL(d.fecha)} · ${esc(d.estado || "")}</div></div><div class="pp">${fE(d.impAb != null ? d.impAb : d.imp)}</div></div>`).join("")}</div>`;
   h += `<h2>Pedidos</h2>` + (peds.length ? `<div class="list">${peds.slice(0, 12).map(filaPedido).join("")}</div>` : `<p class="muted">Aún no hay pedidos hechos desde la app.</p>`);
@@ -897,7 +898,8 @@ VISTAS.pedido = (a, v) => {
       ${ok && /^https?:/.test(p.albPdf) ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(p.albPdf)}">📄 Ver</a>` : ""}</div>
       ${puede ? `<div class="g2" style="margin-top:10px"><button class="btn ${p.albPdf ? "" : "ok"}" data-a="firmarAlbaran" data-id="${esc(p.id)}">${p.albPdf ? "✍ Firmar de nuevo" : "✍ Firmar albarán"}</button>${(S.firmas || {})[p.id] ? `<button class="btn" data-a="reenviarAlbaran" data-id="${esc(p.id)}">📤 Enviar al cliente</button>` : ""}</div>` : ""}</div>`;
   }
-  { const dp = docsPendientes(v, p.cli), este = dp.find(x => x.ped === p.id), otros = dp.filter(x => x.ped !== p.id);
+  if (noCobra(v.cli(p.cli)) && (p.modo === "furgoneta" || p.alb)) h += avisoNoCobra(v.cli(p.cli), p.id);
+  else { const dp = docsPendientes(v, p.cli), este = dp.find(x => x.ped === p.id), otros = dp.filter(x => x.ped !== p.id);
     if ((este || otros.length) && (!v.yo.admin || p.com === v.yo.usuario)) h += `<div class="card" style="margin-bottom:12px;border-color:var(--ok)"><div class="row"><div class="grow"><b>💶 ${este ? "Por cobrar: " + fE(este.saldo) + " con IVA" : p.modo === "furgoneta" || p.alb ? "Este pedido está cobrado" : "Este pedido se cobra cuando tenga albarán"}</b>${otros.length ? `<div class="muted small">Además debe ${fE(totalPend(otros))} de ${otros.length} documento(s) anterior(es)</div>` : ""}</div><button class="btn ok" data-a="cobrar" data-id="${esc(p.cli)}" data-ped="${esc(p.id)}">💶 Cobrar</button></div></div>`; }
   if (esRepo(p)) h += `<div class="aviso" style="margin-top:0">🔄 Reposición de la furgoneta${v.yo.admin ? " de " + esc(nomCom(v, p.com)) : ""}. ${tieneAlb(p) ? "Lo servido ya está en el stock de la furgoneta." : "Cuando se metan los datos del albarán, lo servido entra solo en el stock de la furgoneta."}</div>`;
   h += `<div class="card" style="margin-bottom:12px"><b>${esc(p.cliN || nombreCli(c))}</b>${p.cliCod ? ` <span class="muted">(cód. ${esc(p.cliCod)})</span>` : ""}<div class="muted small">Tarifa ${esc(p.tarifa || "")}${p.entrega ? " · entrega deseada " + fFL(p.entrega) : ""}</div>${p.obs ? `<div style="margin-top:6px">📝 ${esc(p.obs)}</div>` : ""}${p.motivo ? `<div class="small" style="margin-top:4px">Motivo descuento: ${esc(p.motivo)}</div>` : ""}${p.avisoDesc ? `<div class="aviso bad">${esc(p.avisoDesc)}</div>` : ""}</div>`;
@@ -1292,7 +1294,7 @@ async function hacerAlbaran(id, firma, firmante) {
     S.cola.push({ id: uid(), tipo: "albaranFirmado", datos: { id, pdf: url.replace(/^data:[^;]*;/, "data:application/pdf;"), firmante }, ts: Date.now() }); cambia(); sync();
     window._albaran = { id, blob };
     modal(`<h2 style="margin-top:0">✅ Albarán hecho</h2><p>Se guarda en la carpeta de la oficina «Albaranes de autoventa». Ahora mándaselo al cliente.</p>
-      <button class="btn ok wide" data-a="enviarAlbaran">📤 Enviar al cliente (WhatsApp, correo…)</button>${(() => { const p = D().pedidos.find(y => y.id === id); return p ? `<button class="btn ok wide" style="margin-top:8px" data-a="cobrar" data-id="${esc(p.cli)}" data-ped="${esc(id)}">💶 Cobrar ahora</button>` : ""; })()}<button class="btn wide" style="margin-top:8px" data-a="cerrarModal">Más tarde</button>`);
+      <button class="btn ok wide" data-a="enviarAlbaran">📤 Enviar al cliente (WhatsApp, correo…)</button>${(() => { const p = D().pedidos.find(y => y.id === id), c = p && D().cli(p.cli); if (!p) return ""; if (noCobra(c)) return esPagare(c.pago) ? `<button class="btn wide" style="margin-top:8px" data-a="cobrar" data-id="${esc(p.cli)}" data-ped="${esc(id)}" data-pagare="1">📄 Cobrado con pagaré</button>` : `<p class="muted small" style="margin:8px 0 0">💳 Paga ${pagoNoCobra(c)}: no hay que cobrarle.</p>`; return `<button class="btn ok wide" style="margin-top:8px" data-a="cobrar" data-id="${esc(p.cli)}" data-ped="${esc(id)}">💶 Cobrar ahora</button>`; })()}<button class="btn wide" style="margin-top:8px" data-a="cerrarModal">Más tarde</button>`);
     pinta();
   } catch (e) { cierraModal(); toast("No se ha podido hacer el albarán" + (navigator.onLine ? "" : ": abre la app una vez con conexión")); }
 }
@@ -1930,6 +1932,11 @@ const esReposicionPago = pago => /^reposici/i.test(String(pago || "").trim());
 function formaCobro(pago) { const t = norm(pago); if (!t) return ""; if (/efectivo|contado|metalico/.test(t)) return "Efectivo"; if (/talon|pagare|cheque/.test(t)) return "Talón / pagaré"; if (/transf/.test(t)) return "Transferencia"; if (/tarjeta|tpv/.test(t)) return "Tarjeta"; return ""; }
 const cobraSolo = pago => /recibo|domicili|giro|remesa/.test(norm(pago));
 const esTransf = pago => /transf/.test(norm(pago));
+/* clientes que pagan por giro, transferencia o pagaré: el comercial no les cobra (salvo un pagaré que le den en mano) */
+const esPagare = pago => /pagare|talon/.test(norm(pago));
+const noCobra = c => !!(c && c.pago && (cobraSolo(c.pago) || esTransf(c.pago) || esPagare(c.pago)));
+const pagoNoCobra = c => cobraSolo(c.pago) ? "por giro" : esTransf(c.pago) ? "por transferencia" : "con pagaré";
+const avisoNoCobra = (c, ped) => `<div class="card" style="margin-bottom:12px"><div class="row"><div class="grow"><b>💳 Paga ${pagoNoCobra(c)}</b><div class="muted small">No hay que cobrarle: lo gestiona la oficina.</div></div>${esPagare(c.pago) ? `<button class="btn sm" data-a="cobrar" data-id="${esc(c.id)}" data-pagare="1"${ped ? ` data-ped="${esc(ped)}"` : ""}>📄 Cobrado con pagaré</button>` : ""}</div></div>`;
 const ibanBonito = x => String(x || "").replace(/\s+/g, "").toUpperCase().replace(/(.{4})/g, "$1 ").trim();
 /* cuenta de la empresa para los clientes que pagan por transferencia */
 function bloqueCuenta(v) {
@@ -1938,13 +1945,13 @@ function bloqueCuenta(v) {
   return `<div class="card" style="margin:8px 0;background:var(--brand-l, #EEF)"><div class="muted small">Cuenta para la transferencia</div><div style="font-size:19px;font-weight:700;letter-spacing:.5px;margin:4px 0;word-break:break-word" class="num">${esc(ibanBonito(g.iban))}</div><div class="small">${esc([g.titular, g.banco].filter(Boolean).join(" · "))}</div></div>`;
 }
 function textoCuenta(v, c) {
-  const g = v.cfg, pd = docsPendientes(v, c.id);
+  const g = v.cfg, pd = docsPendientes(v, c.id, true);
   return `Hola${c.cont ? " " + c.cont : ""}, te paso la cuenta para la transferencia:\n${ibanBonito(g.iban)}\nTitular: ${g.titular || "Jamones Granadinos, S.A."}${g.banco ? "\nBanco: " + g.banco : ""}${pd.length ? "\nImporte pendiente: " + fE(totalPend(pd)) + " (" + pd.map(x => x.doc).join(", ") + ")\nConcepto: " + nombreCli(c) + " " + pd.map(x => x.doc).join(" ") : "\nConcepto: " + nombreCli(c)}\nGracias.`;
 }
 A.verCuenta = d => {
   const v = D(), c = v.cli(d.id); if (!c) return;
   let h = `<h2 style="margin-top:0">🏦 Pago por transferencia</h2><p class="muted" style="margin-top:0">${esc(nombreCli(c))}</p>` + bloqueCuenta(v);
-  const pd = docsPendientes(v, c.id);
+  const pd = docsPendientes(v, c.id, true);
   if (v.cfg.iban && pd.length) h += `<p class="small">Pendiente: <b>${fE(totalPend(pd))}</b> · concepto sugerido: <b>${esc(nombreCli(c) + " " + pd.map(x => x.doc).join(" "))}</b></p>`;
   if (v.cfg.iban) h += `<div class="g2" style="margin-top:12px"><button class="btn" data-a="copiarIban">📋 Copiar IBAN</button>${c.mov || c.tel ? `<a class="btn ok" target="_blank" rel="noopener" href="${esc(enlaceWa(c, textoCuenta(v, c)))}">WhatsApp al cliente</a>` : `<button class="btn" data-a="compartirCuenta" data-id="${esc(c.id)}">Compartir</button>`}</div>`;
   h += `<button class="btn wide" style="margin-top:10px" data-a="cerrarModal">Cerrar</button>`;
@@ -1952,23 +1959,24 @@ A.verCuenta = d => {
 };
 A.copiarIban = () => { const t = String(D().cfg.iban || "").replace(/\s+/g, ""); try { navigator.clipboard.writeText(t); } catch (e) {} toast("IBAN copiado"); };
 A.compartirCuenta = d => { const v = D(), t = textoCuenta(v, v.cli(d.id)); if (navigator.share) navigator.share({ text: t }).catch(() => {}); else { try { navigator.clipboard.writeText(t); } catch (e) {} toast("Copiado: pégalo donde quieras"); } };
-function docsPendientes(v, cliId) {
+function docsPendientes(v, cliId, todos) {
+  if (!todos && cliId && noCobra(v.cli(cliId))) return [];
   const cobrado = {}; (v.cobros || []).forEach(c => (c.docs || []).forEach(d => cobrado[d.k] = (cobrado[d.k] || 0) + (d.imp || 0)));
   const docs = (v.pendientes || []).filter(p => !cliId || p.cli === cliId).map(p => Object.assign({}, p))
     .concat(v.pedidos.filter(p => (!cliId || p.cli === cliId) && p.alb && p.totIva > 0 && cuentaVenta(p)).map(p => ({ k: "A:" + p.id, ped: p.id, cli: p.cli, doc: "Albarán " + p.alb, fecha: p.fAlb || p.fecha, imp: p.totIva })))
     // ventas de la furgoneta: se pueden cobrar en el momento, aunque aún no estén enviadas (importe con IVA)
     .concat(v.pedidos.filter(p => (!cliId || p.cli === cliId) && p.modo === "furgoneta" && cuentaVenta(p) && !(p.alb && p.totIva > 0) && impPed(p) > 0)
       .map(p => ({ k: "A:" + p.id, ped: p.id, cli: p.cli, doc: "Venta " + (p.num || "de hoy (por enviar)"), fecha: p.fecha || p.creado, imp: conIva(v, impPed(p)) })));
-  return docs.map(d => Object.assign(d, { saldo: r2(d.imp - (cobrado[d.k] || 0)) })).filter(d => d.saldo > 0.009).sort((a, b) => ((a.fecha || "") < (b.fecha || "") ? -1 : 1));
+  return docs.filter(d => todos || cliId || !noCobra(v.cli(d.cli))).map(d => Object.assign(d, { saldo: r2(d.imp - (cobrado[d.k] || 0)) })).filter(d => d.saldo > 0.009).sort((a, b) => ((a.fecha || "") < (b.fecha || "") ? -1 : 1));
 }
 const totalPend = ds => r2(ds.reduce((t, d) => t + d.saldo, 0));
 A.cobrar = d => {
-  const v = D(), c = v.cli(d.id), ds = docsPendientes(v, d.id), fc = formaCobro(c.pago) || FORMAS[0];
-  modal(`<h2 style="margin-top:0">💶 Cobro de ${esc(nombreCli(c))}</h2>${c.pago ? `<div class="aviso" style="margin-top:0">Forma de pago de este cliente: <b>${esc(c.pago)}</b>${cobraSolo(c.pago) ? ". Se le pasa el giro: normalmente no se cobra en mano." : esReposicionPago(c.pago) ? ". Paga el pedido anterior al entregarle el siguiente." : ""}</div>` : ""}
+  const v = D(), c = v.cli(d.id), pag = d.pagare === "1", ds = docsPendientes(v, d.id, pag), fc = pag ? "Talón / pagaré" : formaCobro(c.pago) || FORMAS[0];
+  modal(`<h2 style="margin-top:0">${pag ? "📄 Pagaré recibido de" : "💶 Cobro de"} ${esc(nombreCli(c))}</h2>${c.pago ? `<div class="aviso" style="margin-top:0">Forma de pago de este cliente: <b>${esc(c.pago)}</b>${cobraSolo(c.pago) ? ". Se le pasa el giro: normalmente no se cobra en mano." : esReposicionPago(c.pago) ? ". Paga el pedido anterior al entregarle el siguiente." : ""}</div>` : ""}
     ${ds.length ? `<label class="l">¿Qué paga? Marca este pedido, los anteriores o varios</label><div class="list">${ds.map((x, i) => `<label class="card row" style="padding:10px 12px;cursor:pointer${d.ped && x.ped === d.ped ? ";border-color:var(--ok)" : ""}"><input type="checkbox" class="cdoc" data-i="cdoc" data-n="${i}" ${d.ped && x.ped === d.ped ? "checked" : ""} style="width:24px;height:24px"><span class="grow">${esc(x.doc)}${d.ped && x.ped === d.ped ? ` <span class="tag ok">este pedido</span>` : ""}<div class="muted small">${fF(x.fecha)}${x.saldo < x.imp ? " · queda " + fE(x.saldo) + " de " + fE(x.imp) : ""}</div></span><b class="num">${fE(x.saldo)}</b></label>`).join("")}</div>` : `<p class="muted">No tiene documentos pendientes en la app. Puedes apuntar un cobro a cuenta.</p>`}
     <label class="l" for="cimp">Importe cobrado (€)</label><input class="in" id="cimp" inputmode="decimal" placeholder="0,00" value="${(() => { const x = d.ped && ds.find(y => y.ped === d.ped); return x ? x.saldo.toFixed(2).replace(".", ",") : ""; })()}"><div class="muted small" style="margin-top:4px">Al marcar documentos se pone su importe; puedes cambiarlo si paga una parte.</div>
     <label class="l">Forma de pago</label><div class="chips" style="flex-wrap:wrap">${FORMAS.map(f => `<button class="${f === fc ? "on" : ""}" data-a="cforma" data-v="${f}">${f}</button>`).join("")}</div><input type="hidden" id="cforma" value="${fc}"><div id="ctransf" style="display:${fc === "Transferencia" ? "block" : "none"}">${bloqueCuenta(v)}</div><div id="ctpv" style="display:${fc === "Tarjeta" ? "block" : "none"};margin-top:10px"><button class="btn pri wide" data-a="abrirTpv">💳 Cobrar con Ruralvía TPV</button><div class="muted small" style="margin-top:4px">Copia el importe y abre la app del TPV. Pégalo allí, cobra y vuelve aquí a «Guardar cobro».</div></div>
-    <label class="l" for="cnota">Nota (opcional)</label><input class="in" id="cnota" placeholder="Ej.: nº de talón, vencimiento del pagaré…">
+    <label class="l" for="cnota">Nota (opcional)</label><input class="in" id="cnota" placeholder="Ej.: nº de talón, vencimiento del pagaré…" value="${pag ? "Cobrado con pagaré (entregado en mano)" : ""}">
     <div class="g2" style="margin-top:14px"><button class="btn" data-a="cerrarModal">Cancelar</button><button class="btn ok" data-a="guardarCobro" data-id="${esc(d.id)}">Guardar cobro</button></div>`);
   window._cdocs = ds;
   document.querySelectorAll(".cdoc").forEach(x => x.addEventListener("change", () => { const t = r2([...document.querySelectorAll(".cdoc")].filter(y => y.checked).reduce((s2, y) => s2 + ds[Number(y.dataset.n)].saldo, 0)); $("#cimp").value = t > 0 ? t.toFixed(2).replace(".", ",") : ""; $("#cimp").classList.remove("err"); }));
@@ -2014,7 +2022,7 @@ VISTAS.cobros = (a, v) => {
   h += `<div class="chips"><button class="${!sin ? "on" : ""}" data-a="gastosPend" data-p="">Todos</button><button class="${sin ? "on" : ""}" data-a="gastosPend" data-p="1">Sin aplicar en gsBase</button></div>`;
   h += `<div class="list" style="margin-top:12px">${lista.map(c => `<div class="card"><div class="row"><div class="grow"><b>${esc(c.cliN || "")}</b> · ${esc(nomCom(v, c.com))}<div class="muted small">${fFL(c.fecha)} · ${esc(c.forma)} · ${esc((c.docs || []).map(d => d.doc + " " + fE(d.imp)).join(", ") || "a cuenta")}${c.nota ? " · " + esc(c.nota) : ""}</div></div><b class="num" style="font-size:18px">${fE(c.imp)}</b></div>
     <div class="row" style="margin-top:8px"><span class="grow"></span>${c.pend ? `<span class="tag warn">por enviar</span>` : `<button class="btn sm ${c.aplicado ? "" : "ok"}" data-a="aplicarCobro" data-id="${esc(c.id)}" data-r="${c.aplicado ? "0" : "1"}">${c.aplicado ? "✓ Aplicado en gsBase" : "Marcar aplicado en gsBase"}</button>`}</div></div>`).join("") || `<div class="vacio">No hay cobros.</div>`}</div>`;
-  const totalPdte = totalPend(docsPendientes(v));
+  const totalPdte = totalPend(docsPendientes(v, null, true));
   h += `<p class="muted small">Pendiente de cobro total (documentos en la app): <b>${fE(totalPdte)}</b>. Las facturas pendientes de gsBase se cargan en la pestaña Pendientes de la hoja.</p>`;
   return h;
 };

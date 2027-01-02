@@ -156,7 +156,7 @@ table.t td.n,table.t th.n{text-align:right;font-variant-numeric:tabular-nums;whi
 <div id="toast"></div>
 <script>
 "use strict";
-const VERSION = "2.12";
+const VERSION = "2.13";
 const DEMO = /*DEMO*/null;
 
 /* ================= Utilidades ================= */
@@ -1936,7 +1936,14 @@ const esTransf = pago => /transf/.test(norm(pago));
 const esPagare = pago => /pagare|talon/.test(norm(pago));
 const noCobra = c => !!(c && c.pago && (cobraSolo(c.pago) || esTransf(c.pago) || esPagare(c.pago)));
 const pagoNoCobra = c => cobraSolo(c.pago) ? "por giro" : esTransf(c.pago) ? "por transferencia" : "con pagaré";
-const avisoNoCobra = (c, ped) => `<div class="card" style="margin-bottom:12px"><div class="row"><div class="grow"><b>💳 Paga ${pagoNoCobra(c)}</b><div class="muted small">No hay que cobrarle: lo gestiona la oficina.</div></div>${esPagare(c.pago) ? `<button class="btn sm" data-a="cobrar" data-id="${esc(c.id)}" data-pagare="1"${ped ? ` data-ped="${esc(ped)}"` : ""}>📄 Cobrado con pagaré</button>` : ""}</div></div>`;
+/* lo que debe un cliente que no cobra el comercial, solo para que lo sepa. Si la empresa tiene varias delegaciones con el mismo código, es lo de toda la empresa */
+const delegaciones = (v, c) => c.cod ? v.clientes.filter(x => String(x.cod) === String(c.cod)) : [c];
+const pendInfo = (v, c) => delegaciones(v, c).flatMap(x => docsPendientes(v, x.id, true)).sort((a, b) => ((a.fecha || "") < (b.fecha || "") ? -1 : 1));
+function textoPendInfo(c) {
+  const v = D(), ds = pendInfo(v, c); if (!ds.length) return `<div class="small" style="margin-top:6px">No tiene nada pendiente.</div>`;
+  return `<div style="margin-top:6px"><b>Tiene pendiente: ${fE(totalPend(ds))}</b>${delegaciones(v, c).length > 1 ? ` <span class="muted small">(toda la empresa)</span>` : ""}</div><div class="muted small">${ds.map(x => esc(x.doc) + " · " + fF(x.fecha) + " · " + fE(x.saldo)).join("<br>")}</div>`;
+}
+const avisoNoCobra = (c, ped) => `<div class="card" style="margin-bottom:12px"><div class="row"><div class="grow"><b>💳 Paga ${pagoNoCobra(c)}</b><div class="muted small">No hay que cobrarle: lo gestiona la oficina.</div>${textoPendInfo(c)}</div>${esPagare(c.pago) ? `<button class="btn sm" data-a="cobrar" data-id="${esc(c.id)}" data-pagare="1"${ped ? ` data-ped="${esc(ped)}"` : ""}>📄 Cobrado con pagaré</button>` : ""}</div></div>`;
 const ibanBonito = x => String(x || "").replace(/\s+/g, "").toUpperCase().replace(/(.{4})/g, "$1 ").trim();
 /* cuenta de la empresa para los clientes que pagan por transferencia */
 function bloqueCuenta(v) {
@@ -1971,7 +1978,7 @@ function docsPendientes(v, cliId, todos) {
 }
 const totalPend = ds => r2(ds.reduce((t, d) => t + d.saldo, 0));
 A.cobrar = d => {
-  const v = D(), c = v.cli(d.id), pag = d.pagare === "1", ds = docsPendientes(v, d.id, pag), fc = pag ? "Talón / pagaré" : formaCobro(c.pago) || FORMAS[0];
+  const v = D(), c = v.cli(d.id), pag = d.pagare === "1", ds = pag ? pendInfo(v, c) : docsPendientes(v, d.id), fc = pag ? "Talón / pagaré" : formaCobro(c.pago) || FORMAS[0];
   modal(`<h2 style="margin-top:0">${pag ? "📄 Pagaré recibido de" : "💶 Cobro de"} ${esc(nombreCli(c))}</h2>${c.pago ? `<div class="aviso" style="margin-top:0">Forma de pago de este cliente: <b>${esc(c.pago)}</b>${cobraSolo(c.pago) ? ". Se le pasa el giro: normalmente no se cobra en mano." : esReposicionPago(c.pago) ? ". Paga el pedido anterior al entregarle el siguiente." : ""}</div>` : ""}
     ${ds.length ? `<label class="l">¿Qué paga? Marca este pedido, los anteriores o varios</label><div class="list">${ds.map((x, i) => `<label class="card row" style="padding:10px 12px;cursor:pointer${d.ped && x.ped === d.ped ? ";border-color:var(--ok)" : ""}"><input type="checkbox" class="cdoc" data-i="cdoc" data-n="${i}" ${d.ped && x.ped === d.ped ? "checked" : ""} style="width:24px;height:24px"><span class="grow">${esc(x.doc)}${d.ped && x.ped === d.ped ? ` <span class="tag ok">este pedido</span>` : ""}<div class="muted small">${fF(x.fecha)}${x.saldo < x.imp ? " · queda " + fE(x.saldo) + " de " + fE(x.imp) : ""}</div></span><b class="num">${fE(x.saldo)}</b></label>`).join("")}</div>` : `<p class="muted">No tiene documentos pendientes en la app. Puedes apuntar un cobro a cuenta.</p>`}
     <label class="l" for="cimp">Importe cobrado (€)</label><input class="in" id="cimp" inputmode="decimal" placeholder="0,00" value="${(() => { const x = d.ped && ds.find(y => y.ped === d.ped); return x ? x.saldo.toFixed(2).replace(".", ",") : ""; })()}"><div class="muted small" style="margin-top:4px">Al marcar documentos se pone su importe; puedes cambiarlo si paga una parte.</div>
@@ -2011,6 +2018,8 @@ VISTAS.cobros = (a, v) => {
     const cls = v.clientes.filter(c => !a.ruta || enRuta(c, a.ruta)).map(c => ({ c, t: totalPend(docsPendientes(v, c.id)) })).filter(x => x.t > 0).sort((x, y) => y.t - x.t);
     if (rs.length) h += `<div class="chips">${rs.map(r => `<button class="${r === a.ruta ? "on" : ""}" data-a="ruta" data-r="${esc(r)}">${esc(r)}</button>`).join("")}<button class="${!a.ruta ? "on" : ""}" data-a="ruta" data-r="">Todas</button></div>`;
     h += `<h2>Pendiente de cobro${a.ruta ? " en " + esc(a.ruta) : ""}: ${fE(cls.reduce((t, x) => t + x.t, 0))}</h2><div class="list">${cls.map(({ c, t }) => `<button class="item" data-a="cliente" data-id="${esc(c.id)}"><div class="grow"><div class="tt">${esc(nombreCli(c))}</div><div class="meta">${docsPendientes(v, c.id).length} documento(s)${c.pago ? " · 💶 " + esc(c.pago) : ""}</div></div><b class="num">${fE(t)}</b></button>`).join("") || `<div class="vacio">Nadie debe nada en esta ruta.</div>`}</div>`;
+    const vistos = {}, inf = v.clientes.filter(c => noCobra(c) && (!a.ruta || enRuta(c, a.ruta))).filter(c => { const k = c.cod || c.id; if (vistos[k]) return false; vistos[k] = 1; return true; }).map(c => ({ c, t: totalPend(pendInfo(v, c)) })).filter(x => x.t > 0).sort((x, y) => y.t - x.t);
+    if (inf.length) h += `<h2>Solo para que lo sepas: ${fE(inf.reduce((t, x) => t + x.t, 0))}</h2><p class="muted small" style="margin-top:0">Pagan por giro, transferencia o pagaré. No hay que cobrarles.</p><div class="list">${inf.map(({ c, t }) => `<button class="item" data-a="cliente" data-id="${esc(c.id)}"><div class="grow"><div class="tt">${esc(delegaciones(v, c).length > 1 ? c.nf || nombreCli(c) : nombreCli(c))}</div><div class="meta">${pendInfo(v, c).length} documento(s) · 💳 ${esc(c.pago)}</div></div><b class="num">${fE(t)}</b></button>`).join("")}</div>`;
     const mes = hoyISO().slice(0, 7), mios = (v.cobros || []).filter(c => (c.fecha || "").slice(0, 7) === mes);
     const porForma = {}; mios.forEach(c => porForma[c.forma] = (porForma[c.forma] || 0) + (c.imp || 0));
     h += `<h2>Cobrado este mes</h2><div class="g4">${Object.entries(porForma).map(([f, n]) => `<div class="kpi"><b>${fE(n)}</b><span>${esc(f)}</span></div>`).join("") || `<p class="muted">Aún nada.</p>`}</div>`;
